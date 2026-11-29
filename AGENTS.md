@@ -55,7 +55,8 @@ cd frontend && npm install && cd ..
 
 ### 后端（Go）
 
-- `main.go` — Wails 启动 + systray 托盘（`goruntime.LockOSThread()` 保证消息泵稳定）。Wails `SingleInstanceLock` 防多开并在二次启动时显示已有窗口；双托盘图标（`icon_free.ico` / `icon_busy.ico`）随运行状态切换；关闭窗口触发 `OnBeforeClose` 隐藏到托盘；托盘右键菜单：显示主窗口 / ���时任务 / 退出（调用 `runtime.Quit`，由 `OnShutdown` 统一清理，`shutdownOnce` 防止重复执行）。
+- `main.go` — Wails 启动 + 托盘消息循环（`goruntime.LockOSThread()` 保证消息泵稳定），`newTray` 在 `systray.Run` 之前构造托盘控制器并注册点击回调。Wails `SingleInstanceLock` 防多开并在二次启动时显示已有窗口；关闭窗口触发 `OnBeforeClose` 隐藏到托盘。
+- `tray.go` — 托盘控制器：双托盘图标（`icon_free.ico` / `icon_busy.ico`）随脚本运行状态切换；左键点击图标直接显示并聚焦主窗口（`systray.SetOnTapped`），右键菜单：显示主窗口 / 定时任务 / 退出（调用 `runtime.Quit`，由 `OnShutdown` 统一清理，`shutdownOnce` 防止重复执行）。
 - `app.go` — 所有暴露给前端的方法（Wails bind）。包含文件对话框、VS Code 打开工作目录、脚本推断、窗口大小读写、Workflow CRUD、Service CRUD/控制/日志等；首次读取脚本、脚本列表和工作流时通过 `startupDone` 等待后端启动完成，避免数据库初始化竞态。
 - `internal/db/` — SQLite 初始化建表（11张表）+ WAL 模式（防并发写丢失）+ `busy_timeout=5000`；`write.go` 对脚本日志、运行状态等核心写入做进程内串行化和 SQLite busy/locked 短重试；`workflow_run_nodes` 保存工作流批次的节点快照、状态、耗时及对应 `run_records`；`script_lists` 保存用户脚本列表，`scripts.list_id` 为空表示未分类；`schema_migrations` 保证旧 category 到动态列表的迁移只执行一次；`global_config` 含 `lark_cli_path`/`lark_open_id` 字段；`services` 表保存服务命令、工作目录、跟随 PyLot 启动开关、访问端口和协议；日志清理（7天）。数据库文件在 exe 同目录。
 - `internal/scriptlist/` — 脚本列表 CRUD。列表名称唯一；删除列表时只将脚本移入“未分类”，不会删除脚本。
@@ -101,7 +102,8 @@ cd frontend && npm install && cd ..
 - 所有子进程（Python 脚本、VSCode）均设置 `HideWindow: true` 避免黑框。
 - 脚本停止、服务停止和端口占用进程清理统一调用 `processutil.KillTree`，其 `taskkill` 子进程必须设置 `HideWindow: true`，避免手动停止或退出 PyLot 时闪出控制台窗口。
 - Python 脚本注入 `PYTHONIOENCODING=utf-8`，统一 UTF-8 输出，无需 GBK 解码。
-- 托盘双图标：`build/windows/icon_free.ico`（空闲）/ `build/windows/icon_busy.ico`（有脚本运行），通过 `//go:embed` 内嵌，`script.OnRunningChange` 回调切换。
+- 托盘双图标：`build/windows/icon_free.ico`（空闲）/ `build/windows/icon_busy.ico`（有脚本运行），通过 `//go:embed` 内嵌，`script.OnRunningChange` 回调切换；托盘就绪前的变化先记计数，由 `onReady` 一次性应用。
+- 托盘左右键分工：左键 = 显示并聚焦主窗口，右键 = 菜单（库默认）。handler 只能在 `newTray` 里 `systray.SetOnTapped(t.showWindow)`，不能挪进 `onReady`，也不要设 `SetOnSecondaryTapped`：handler 是库里的裸变量、由托盘消息线程读取，只有消息线程 goroutine 启动才给出 happens-before 边。库固定 `fyne.io/systray`（维护 fork），getlantern v1.2.2 把左右键都喂给 `showMenu` 且没有点击回调；`tray_test.go` 静态锁住这两条契约。
 - systray goroutine 必须 `goruntime.LockOSThread()`，否则休眠唤醒后消息泵失效。
 - SQLite 使用 WAL 模式 + `busy_timeout=5000`，并通过 `db.ExecWrite` 串行化核心写入、对 busy/locked 做短重试，防止并发日志写入与状态更新互相阻塞导致状态停在 running。
 - 脚本归属以 `scripts.list_id` 为准；`list_id IS NULL` 表示“未分类”。“全部脚本”和“未分类”是前端系统列表，不写入 `script_lists`；删除用户列表只清空关联脚本的 `list_id`。

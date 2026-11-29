@@ -7,7 +7,7 @@ import (
 
 	"script-manager/internal/script"
 
-	"github.com/getlantern/systray"
+	"fyne.io/systray"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
@@ -28,43 +28,13 @@ func main() {
 	app := NewApp()
 	ctxReady := make(chan struct{})
 
-	script.OnRunningChange = func(count int) {
-		if count > 0 {
-			systray.SetIcon(trayIconBusy)
-		} else {
-			systray.SetIcon(trayIcon)
-		}
-	}
+	tray := newTray(app, ctxReady)
+	script.OnRunningChange = tray.onRunningChange
 
+	// systray 需要独占一个 OS 线程跑消息泵
 	go func() {
 		goruntime.LockOSThread()
-		systray.Run(func() {
-			systray.SetIcon(trayIcon)
-			systray.SetTitle("PyLot")
-			systray.SetTooltip("PyLot")
-
-			show := systray.AddMenuItem("显示主窗口", "")
-			schedule := systray.AddMenuItem("定时任务", "")
-			systray.AddSeparator()
-			quit := systray.AddMenuItem("退出程序", "")
-
-			go func() {
-				<-ctxReady // 等 ctx 就绪再处理点击
-				for {
-					select {
-					case <-show.ClickedCh:
-						runtime.WindowShow(app.ctx)
-					case <-schedule.ClickedCh:
-						runtime.WindowShow(app.ctx)
-						runtime.EventsEmit(app.ctx, "tray:schedule")
-					case <-quit.ClickedCh:
-						// 通过 Wails 正常退出，触发 OnShutdown 钩子，
-						// 避免绕过 shutdown 再重复执行一次
-						runtime.Quit(app.ctx)
-					}
-				}
-			}()
-		}, nil)
+		systray.Run(tray.onReady, nil)
 	}()
 
 	err := wails.Run(&options.App{
@@ -74,8 +44,7 @@ func main() {
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId: "pylot-single-instance",
 			OnSecondInstanceLaunch: func(_ options.SecondInstanceData) {
-				<-ctxReady
-				runtime.WindowShow(app.ctx)
+				tray.raise()
 			},
 		},
 		AssetServer: &assetserver.Options{
