@@ -1,5 +1,44 @@
 export namespace db {
 	
+	export class APIAuditEntry {
+	    id: number;
+	    method: string;
+	    path: string;
+	    status: number;
+	    // Go type: time
+	    createdAt: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new APIAuditEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.method = source["method"];
+	        this.path = source["path"];
+	        this.status = source["status"];
+	        this.createdAt = this.convertValues(source["createdAt"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class GlobalConfig {
 	    id: number;
 	    envFilePath: string;
@@ -396,6 +435,34 @@ export namespace db {
 
 export namespace main {
 	
+	export class APIConfig {
+	    enabled: boolean;
+	    port: number;
+	    token: string;
+	    admin: boolean;
+	    running: boolean;
+	    activePort: number;
+	    tokenFile: string;
+	    runtimeFile: string;
+	    dataDir: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new APIConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.port = source["port"];
+	        this.token = source["token"];
+	        this.admin = source["admin"];
+	        this.running = source["running"];
+	        this.activePort = source["activePort"];
+	        this.tokenFile = source["tokenFile"];
+	        this.runtimeFile = source["runtimeFile"];
+	        this.dataDir = source["dataDir"];
+	    }
+	}
 	export class ScriptInferResult {
 	    interpreterPath: string;
 	    workDir: string;

@@ -183,12 +183,14 @@
 </template>
 
 <script setup>
-import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { DeleteSchedule, GetRecentRuns, GetRunDetail, GetScheduleOverview, GetWorkflowRunNodes, ToggleSchedule } from '../../wailsjs/go/main/App.js'
 import TimerModal from './TimerModal.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import UiIcon from './UiIcon.vue'
+import { useMainStore } from '../stores/main.js'
 
+const store = useMainStore()
 const overview = ref([])
 const allHistory = ref([])
 const selectedRun = ref(null)
@@ -245,6 +247,8 @@ onMounted(async () => {
   timer = setInterval(loadOverview, 60000)
 })
 onUnmounted(() => clearInterval(timer))
+// AI / CLI 写入后刷新概览与历史
+watch(() => store.scriptListVersion, () => { void load() })
 
 async function load() {
   await loadOverview()

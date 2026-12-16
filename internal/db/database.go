@@ -128,6 +128,13 @@ func createTables() error {
 		protocol TEXT NOT NULL DEFAULT 'http',
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
+	CREATE TABLE IF NOT EXISTS api_audit (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		method TEXT NOT NULL,
+		path TEXT NOT NULL,
+		status INTEGER NOT NULL DEFAULT 0,
+		created_at DATETIME
+	);
 	`)
 	// Migrations: ignore errors if columns already exist
 	DB.Exec(`ALTER TABLE global_config ADD COLUMN lark_cli_path TEXT DEFAULT ''`)
@@ -140,6 +147,10 @@ func createTables() error {
 	DB.Exec(`ALTER TABLE run_records ADD COLUMN schedule_id INTEGER`)
 	DB.Exec(`ALTER TABLE workflow_runs ADD COLUMN trigger_source TEXT NOT NULL DEFAULT 'unknown'`)
 	DB.Exec(`ALTER TABLE workflow_runs ADD COLUMN schedule_id INTEGER`)
+	DB.Exec(`ALTER TABLE global_config ADD COLUMN api_enabled INTEGER NOT NULL DEFAULT 0`)
+	DB.Exec(`ALTER TABLE global_config ADD COLUMN api_port INTEGER NOT NULL DEFAULT 17321`)
+	DB.Exec(`ALTER TABLE global_config ADD COLUMN api_token TEXT NOT NULL DEFAULT ''`)
+	DB.Exec(`ALTER TABLE global_config ADD COLUMN api_admin INTEGER NOT NULL DEFAULT 0`)
 	DB.Exec(`CREATE INDEX IF NOT EXISTS idx_run_records_script_source ON run_records(script_id,trigger_source,id DESC)`)
 	if err := migrateScriptLists(); err != nil {
 		return err
@@ -191,5 +202,9 @@ func migrateScriptLists() error {
 
 func CleanOldLogs() error {
 	_, err := ExecWrite(`DELETE FROM run_records WHERE created_at < datetime('now', '-7 days')`)
+	if err != nil {
+		return err
+	}
+	_, err = ExecWrite(`DELETE FROM api_audit WHERE created_at < datetime('now', '-7 days')`)
 	return err
 }

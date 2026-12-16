@@ -114,6 +114,8 @@ onMounted(async () => {
   EventsOn('tray:schedule', () => store.setView('schedule'))
   EventsOn('task:status', data => store.setRunning(data.scriptID, data.status === 'running'))
   EventsOn('task:alert', data => { alertData.value = data })
+  // 本地 CLI / AI 写入后刷新侧边栏、脚本列表与定时概览
+  EventsOn('data:changed', () => store.refreshScriptList())
 })
 
 onUnmounted(() => {

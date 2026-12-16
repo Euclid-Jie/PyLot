@@ -76,6 +76,14 @@ type RecentRun struct {
 	ScheduleID    int        `json:"scheduleId"`
 }
 
+type APIAuditEntry struct {
+	ID        int       `json:"id"`
+	Method    string    `json:"method"`
+	Path      string    `json:"path"`
+	Status    int       `json:"status"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
 type RunningTask struct {
 	ScriptID  int       `json:"scriptId"`
 	PID       int       `json:"pid"`

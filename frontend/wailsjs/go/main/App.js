@@ -42,6 +42,14 @@ export function DeleteWorkflow(arg1) {
   return window['go']['main']['App']['DeleteWorkflow'](arg1);
 }
 
+export function GetAPIAudit(arg1) {
+  return window['go']['main']['App']['GetAPIAudit'](arg1);
+}
+
+export function GetAPIConfig() {
+  return window['go']['main']['App']['GetAPIConfig']();
+}
+
 export function GetGlobalConfig() {
   return window['go']['main']['App']['GetGlobalConfig']();
 }
@@ -146,6 +154,14 @@ export function OpenInVSCode(arg1) {
   return window['go']['main']['App']['OpenInVSCode'](arg1);
 }
 
+export function RecordAPIAudit(arg1, arg2, arg3) {
+  return window['go']['main']['App']['RecordAPIAudit'](arg1, arg2, arg3);
+}
+
+export function RegenerateAPIToken() {
+  return window['go']['main']['App']['RegenerateAPIToken']();
+}
+
 export function RenameScriptList(arg1, arg2) {
   return window['go']['main']['App']['RenameScriptList'](arg1, arg2);
 }
@@ -156,6 +172,10 @@ export function RestartService(arg1) {
 
 export function RunScript(arg1, arg2) {
   return window['go']['main']['App']['RunScript'](arg1, arg2);
+}
+
+export function RunScriptAndGetRecord(arg1, arg2) {
+  return window['go']['main']['App']['RunScriptAndGetRecord'](arg1, arg2);
 }
 
 export function RunWorkflow(arg1) {
@@ -208,6 +228,10 @@ export function TerminatePortOwnerAndStartService(arg1, arg2) {
 
 export function ToggleSchedule(arg1, arg2) {
   return window['go']['main']['App']['ToggleSchedule'](arg1, arg2);
+}
+
+export function UpdateAPIConfig(arg1, arg2, arg3) {
+  return window['go']['main']['App']['UpdateAPIConfig'](arg1, arg2, arg3);
 }
 
 export function UpdateScript(arg1) {

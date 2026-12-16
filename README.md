@@ -16,6 +16,7 @@
 | **服务** | 托管需要长期运行的本地进程（server、监听器、守护进程），开机自启，查看实时日志 |
 | **系统托盘** | 关闭主窗口后调度保持运行，左键点图标直接打开主窗口，托盘图标反映脚本执行状态 |
 | **通知** | 可选接入飞书 lark-cli，脚本或工作流执行结束后推送结果 |
+| **本地 CLI（AI 接入）** | 进程内 `127.0.0.1` HTTP API + `pylot-cli`，供本机其他 AI / 脚本新建脚本、工作流、定时，触发运行和查日志；默认关闭，Bearer Token 鉴权 |
 
 ---
 
@@ -71,7 +72,7 @@
 
 - **解释器路径**：指向 `python.exe` 或虚拟环境中的 `python.exe`。
 - **工作目录**：脚本运行时的 `cwd`。
-- **启动模式**：`script`（直接运行 `.py` 文件）或 `module`（`python -m` 方式，自动转换模块名）。
+- **启动模式**：`script`（直接运行 `.py` 文件）、`module`（`python -m` 方式，自动转换模块名）或 `custom`（直接执行完整命令）。
 - **固定参数 / 临时参数**：可在每次运行时临时覆盖。
 - **超时**：若脚本超过指定秒数无任何输出，自动终止并标记 `timeout`。
 - **私有 `.env`**：单脚本独有的环境变量，会覆盖全局同名变量。
@@ -150,12 +151,36 @@ PyLot 支持通过 [lark-cli](https://github.com/chyroc/lark_cli) 在脚本或�
 
 ---
 
+### 本地 CLI（AI 接入）
+
+在设置页「AI 接入（CLI）」启用后，PyLot 会在进程内启动一个只监听 `127.0.0.1` 的 HTTP API，配套命令行客户端 `pylot-cli` 让本机的其他 AI / 脚本直接操作 PyLot：
+
+- 新建/修改脚本任务、工作流（graph JSON）、定时任务，手动运行/停止，查询运行状态与日志。
+- 所有操作复用桌面端 App 方法：调度逻辑、运行态、界面刷新（Wails 事件 `data:changed`）和飞书通知与手动操作一致。
+- **鉴权**：`Authorization: Bearer <token>` + 回环 Host 校验，不返回 CORS 头；Token 在启用时自动生成，存于 `%LOCALAPPDATA%\PyLot\api_token`，可在设置页复制或重置。
+- **权限**：读取 / 修改 / 运行由 Token 控制；删除类操作需在设置页额外开启「删除权限」。
+- **脱敏**：API 返回的脚本 `privateEnv`、运行 `envSnapshot` 的值统一为 `<redacted>`，回传占位符会保留原值。
+- **审计**：写操作记入 `api_audit` 表（最近 500 条，7 天清理），`pylot-cli audit` 查看。
+
+```powershell
+pylot-cli health
+pylot-cli scripts create --name 净值日报 --script W:\x\daily.py --interpreter W:\x\.venv\Scripts\python.exe --workdir W:\x --cron "0 9 * * 1-5"
+pylot-cli scripts run 3 --wait --follow
+pylot-cli schedules ls
+```
+
+完整命令、HTTP 端点、脱敏约定，以及给其他 AI 使用的 Skill（`skills/pylot/SKILL.md`，设置了 `disable-model-invocation`，必须显式调用、不会自动触发）见 [docs/pylot-cli.md](docs/pylot-cli.md)。
+
+---
+
 ## 数据与存储
 
 | 内容 | 位置 |
 |------|------|
 | 脚本配置、运行历史、日志 | exe 同目录的 `script-manager.db`（SQLite） |
 | 全局 `.env` 路径、通知配置 | 同上，存入数据库 |
+| 本地 CLI API 开关 / 端口 / 权限 / Token | 同上，存入数据库 `global_config`；端口与 Token 另写入 `%LOCALAPPDATA%\PyLot\{runtime.json,api_token}` 供 `pylot-cli` 读取 |
+| API 写操作审计 | 同上，`api_audit` 表（最近 500 条，7 天清理） |
 | 窗口大小、主题、字体 | 浏览器 `localStorage`（Wails WebView2） |
 | 服务日志缓冲 | 内存，PyLot 退出后清空 |
 
@@ -174,7 +199,11 @@ PyLot 支持通过 [lark-cli](https://github.com/chyroc/lark_cli) 在脚本或�
 **构建**
 
 ```bash
+# 桌面端
 wails build
+
+# CLI 客户端（可选，产物在 build/bin/pylot-cli.exe）
+go build -o build/bin/pylot-cli.exe ./cmd/pylot-cli
 ```
 
 产物在 `build/bin/` 目录下。

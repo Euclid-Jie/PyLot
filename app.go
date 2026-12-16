@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"script-manager/internal/api"
 	"script-manager/internal/db"
 	"script-manager/internal/env"
 	"script-manager/internal/notify"
@@ -33,6 +34,9 @@ type App struct {
 	workflowMu      sync.Mutex
 	workflowCancels map[int]context.CancelFunc
 	shutdownOnce    sync.Once
+	apiMu           sync.Mutex
+	apiServer       *api.Server
+	apiPort         int
 }
 
 func NewApp() *App {
@@ -59,6 +63,7 @@ func (a *App) startup(ctx context.Context) {
 	scheduler.Start()
 	a.autoStartServices()
 	close(a.startupDone)
+	a.startAPIServerFromConfig()
 }
 
 func (a *App) waitForStartup() error {
@@ -74,6 +79,7 @@ func (a *App) shutdown(ctx context.Context) {
 }
 
 func (a *App) doShutdown(ctx context.Context) {
+	a.stopAPIServer()
 	scheduler.Stop()
 	a.workflowMu.Lock()
 	for _, cancel := range a.workflowCancels {
@@ -228,7 +234,8 @@ func (a *App) GetGlobalConfig() db.GlobalConfig {
 }
 
 func (a *App) SaveGlobalConfig(cfg db.GlobalConfig) error {
-	_, err := db.DB.Exec(`INSERT OR REPLACE INTO global_config(id,env_file_path,lark_cli_path,lark_open_id,updated_at) VALUES(1,?,?,?,?)`,
+	_, err := db.DB.Exec(`INSERT INTO global_config(id,env_file_path,lark_cli_path,lark_open_id,updated_at) VALUES(1,?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET env_file_path=excluded.env_file_path,lark_cli_path=excluded.lark_cli_path,lark_open_id=excluded.lark_open_id,updated_at=excluded.updated_at`,
 		cfg.EnvFilePath, cfg.LarkCLIPath, cfg.LarkOpenID, time.Now())
 	return err
 }
@@ -382,17 +389,23 @@ func (a *App) DeleteScript(id int) error {
 }
 
 func (a *App) RunScript(scriptID int, tempArgs string) error {
+	_, err := a.runScript(scriptID, tempArgs, db.TriggerSourceManual, 0)
+	return err
+}
+
+// RunScriptAndGetRecord 启动脚本并返回本次运行记录 ID，供本地 CLI API 使用。
+func (a *App) RunScriptAndGetRecord(scriptID int, tempArgs string) (int, error) {
 	return a.runScript(scriptID, tempArgs, db.TriggerSourceManual, 0)
 }
 
-func (a *App) runScript(scriptID int, tempArgs, triggerSource string, scheduleID int) error {
+func (a *App) runScript(scriptID int, tempArgs, triggerSource string, scheduleID int) (int, error) {
 	if script.IsRunning(scriptID) {
-		return fmt.Errorf("script already running")
+		return 0, fmt.Errorf("script already running")
 	}
 
 	s, err := script.GetByID(scriptID)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	cfg := a.GetGlobalConfig()
@@ -413,7 +426,7 @@ func (a *App) runScript(scriptID int, tempArgs, triggerSource string, scheduleID
 
 	recordID, err := script.CreateRecord(scriptID, envSnapshot, triggerSource, scheduleID)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	task := script.RunTask{
@@ -474,9 +487,9 @@ func (a *App) runScript(scriptID int, tempArgs, triggerSource string, scheduleID
 
 	if err := script.StartScript(task, int(recordID), cbs); err != nil {
 		script.MarkError(int(recordID))
-		return err
+		return 0, err
 	}
-	return nil
+	return int(recordID), nil
 }
 
 func (a *App) StopScript(scriptID int) error {
@@ -578,7 +591,8 @@ func (a *App) SaveSchedules(schedules []db.Schedule) error {
 	savedSchedules := make([]db.Schedule, 0, len(schedules))
 	now := time.Now()
 
-	for _, s := range schedules {
+	for i := range schedules {
+		s := schedules[i]
 		if s.ID == 0 {
 			res, err := tx.Exec(`INSERT INTO schedules(script_id,cron_expr,enabled,created_at) VALUES(?,?,?,?)`,
 				s.ScriptID, s.CronExpr, s.Enabled, now)
@@ -588,6 +602,7 @@ func (a *App) SaveSchedules(schedules []db.Schedule) error {
 			}
 			id, _ := res.LastInsertId()
 			s.ID = int(id)
+			schedules[i].ID = s.ID
 			savedSchedules = append(savedSchedules, s)
 			continue
 		}
