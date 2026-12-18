@@ -155,7 +155,7 @@ PyLot 支持通过 [lark-cli](https://github.com/chyroc/lark_cli) 在脚本或�
 
 在设置页「AI 接入（CLI）」启用后，PyLot 会在进程内启动一个只监听 `127.0.0.1` 的 HTTP API，配套命令行客户端 `pylot-cli` 让本机的其他 AI / 脚本直接操作 PyLot：
 
-- 新建/修改脚本任务、工作流（graph JSON）、定时任务，手动运行/停止，查询运行状态与日志。
+- 新建/修改脚本任务、工作流（graph JSON）、定时任务，手动运行/停止，查询运行状态与日志，管理长期服务（查看日志、启动/停止/重启）。
 - 所有操作复用桌面端 App 方法：调度逻辑、运行态、界面刷新（Wails 事件 `data:changed`）和飞书通知与手动操作一致。
 - **鉴权**：`Authorization: Bearer <token>` + 回环 Host 校验，不返回 CORS 头；Token 在启用时自动生成，存于 `%LOCALAPPDATA%\PyLot\api_token`，可在设置页复制或重置。
 - **权限**：读取 / 修改 / 运行由 Token 控制；删除类操作需在设置页额外开启「删除权限」。

@@ -1,6 +1,6 @@
 ---
 name: pylot
-description: 操作 PyLot 桌面任务管理器：新建/修改脚本任务、工作流、定时任务，手动运行与停止，查看运行状态和日志。仅当用户明确要求操作 PyLot 时使用。
+description: 操作 PyLot 桌面任务管理器：新建/修改脚本任务、工作流、定时任务，手动运行与停止，查看脚本/服务日志与运行状态，启停重启长期服务。仅当用户明确要求操作 PyLot 时使用。
 license: MIT
 disable-model-invocation: true
 compatibility: 需要 PyLot 桌面端正在运行且已在「设置 → AI 接入（CLI）」启用本地 API；pylot-cli 已在 PATH（否则用完整路径 W:\WorkSpace\PyLot\build\bin\pylot-cli.exe）。
@@ -40,9 +40,12 @@ pylot-cli health
 | 删除脚本 | `pylot-cli scripts delete <id> --yes` |
 | 运行脚本 | `pylot-cli scripts run <id> [--args STR] [--wait] [--follow] [--timeout 10m]` |
 | 停止脚本 | `pylot-cli scripts stop <id>` |
-| 看脚本日志 | `pylot-cli scripts logs <id> [--record ID] [--lines N]` |
+| 看脚本日志 | `pylot-cli scripts logs <id> [--record ID] [--lines N] [--follow] [--timeout 10m]` |
 | 最近运行记录 | `pylot-cli runs ls [--limit N]` / `pylot-cli runs get <recordId>` / `pylot-cli runs watch <recordId> [--follow]` |
 | 正在运行 | `pylot-cli running` |
+| 服务列表 / 详情 | `pylot-cli services ls` / `pylot-cli services get <id>` |
+| 重启 / 启动 / 停止服务 | `pylot-cli services restart <id>` / `services start <id>` / `services stop <id>` |
+| 看服务日志 | `pylot-cli services logs <id> [--lines N]` |
 | 脚本列表 | `pylot-cli lists ls` / `pylot-cli lists create <name>` |
 | 工作流 | `pylot-cli workflows ls \| get <id> \| create --name N --graph FILE\|- \| update <id> [--name N] [--graph FILE\|-] \| delete <id> --yes \| run <id> [--wait] \| stop <id> \| runs <id>` |
 | 工作流某次运行的节点 | `pylot-cli workflow-runs nodes <workflowRunId>` |
@@ -88,9 +91,18 @@ graph JSON（`--graph -` 从 stdin 读）：
 ## 运行与日志要点
 
 - `scripts run <id>` 默认立即返回 `{scriptId, recordId, status:"running"}`；`--wait` 等到终态并输出完整运行记录（含 `logOutput`）；`--follow` 额外把日志增量打到 stderr（stdout 仍是最终 JSON）。
-- `scripts logs <id>` 默认取最新一条运行记录；脚本从未运行过会报错。
+- `scripts logs <id>` 默认取最新一条运行记录；脚本从未运行过会报错。加 `--follow` 可在脚本运行中持续跟随直到结束（日志增量走 stderr，结束时 stdout 输出完整记录 JSON）；`--record ID` 看指定记录。
 - 正在运行的任务不能重复运行（409），先 `running` 或 `runs ls` 查看。
 - 运行日志是脚本原始输出，可能包含脚本自己打印的敏感信息，转述给用户前注意。
+
+## 服务（长期运行进程）要点
+
+- `services ls` 返回每个服务的 `id / name / command / workDir / port / url / autoStart / running / status / pid / lastError`。`status` 取值：`starting | running | stopping | exited | failed | stopped`。
+- `services restart <id>` 会先停止进程树、等待进程退出和端口释放（最多 5 秒），再重新启动；返回最新的服务信息（含新 PID/状态/错误）。如果服务本来没在跑，restart 等同于 start。
+- `services start <id>` / `services stop <id>` 同样返回最新服务信息；端口冲突、命令解析失败等会直接报错（stderr）。
+- `services logs <id> [--lines N]` 返回日志条目数组（`{id, line, isError, timestamp}`）。**服务日志是 PyLot 本次会话的内存缓冲（最多 1000 行），PyLot 重启或服务重新启动后会清空**；需要留存请让用户从界面日志或其他方式归档。
+- 服务运行状态变更会实时反映到 PyLot 界面（Wails 事件），不会有额外确认步骤。
+- 服务目前只支持查看/启停重启/日志，不支持通过 CLI 新建或删除服务（只能看已有服务；需要新建请让用户在 PyLot 界面操作）。
 
 ## 安全 / 脱敏规则（务必遵守）
 
@@ -106,6 +118,7 @@ graph JSON（`--graph -` 从 stdin 读）：
 3. **「改定时」**：`schedules ls` 按 `targetName` 找到 `id` → `schedules update <id> --cron "..." --enable`。
 4. **「把 A、B 串成工作流」**：`scripts ls` 拿 id → 生成 graph.json → `workflows create --name ... --graph graph.json` → 可选 `schedules add --workflow <id> --cron "..."`。
 5. **用户说「跑失败了」**：`runs ls --limit 10` 找最新记录 → `runs get <recordId>` 看 `logOutput`；工作流任务用 `workflows runs <id>` + `workflow-runs nodes <runId>` 定位失败节点。
+6. **用户说「重启一下某个服务 / 服务挂了」**：`services ls` 按 `name` 找 `id` → `services logs <id> --lines 100` 看报错 → `services restart <id>` → 检查返回的 `running/status/pid/lastError`。
 
 ## 不要做
 

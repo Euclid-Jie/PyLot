@@ -1,3 +1,66 @@
+export namespace api {
+	
+	export class ServiceInfo {
+	    id: number;
+	    name: string;
+	    command: string;
+	    workDir: string;
+	    autoStart: boolean;
+	    port: number;
+	    protocol: string;
+	    url: string;
+	    running: boolean;
+	    status: string;
+	    pid: number;
+	    startedAt: string;
+	    stoppedAt: string;
+	    exitCode: number;
+	    lastError: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ServiceInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.command = source["command"];
+	        this.workDir = source["workDir"];
+	        this.autoStart = source["autoStart"];
+	        this.port = source["port"];
+	        this.protocol = source["protocol"];
+	        this.url = source["url"];
+	        this.running = source["running"];
+	        this.status = source["status"];
+	        this.pid = source["pid"];
+	        this.startedAt = source["startedAt"];
+	        this.stoppedAt = source["stoppedAt"];
+	        this.exitCode = source["exitCode"];
+	        this.lastError = source["lastError"];
+	    }
+	}
+	export class ServiceLogEntry {
+	    id: number;
+	    line: string;
+	    isError: boolean;
+	    timestamp: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ServiceLogEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.line = source["line"];
+	        this.isError = source["isError"];
+	        this.timestamp = source["timestamp"];
+	    }
+	}
+
+}
+
 export namespace db {
 	
 	export class APIAuditEntry {

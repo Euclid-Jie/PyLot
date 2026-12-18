@@ -53,6 +53,12 @@ type Backend interface {
 	DeleteSchedule(id int) error
 	GetScheduleOverview() []scheduler.ScheduleInfo
 
+	APIServiceList() []ServiceInfo
+	APIServiceLogs(id int64) []ServiceLogEntry
+	RestartService(id int64) error
+	StartService(id int64) error
+	StopService(id int64) error
+
 	RecordAPIAudit(method, path string, status int)
 	GetAPIAudit(limit int) []db.APIAuditEntry
 }
@@ -182,6 +188,13 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("PATCH /api/v1/schedules/{id}", s.require(scopeWrite, s.patchSchedule))
 	mux.HandleFunc("DELETE /api/v1/schedules/{id}", s.require(scopeAdmin, s.deleteSchedule))
 
+	mux.HandleFunc("GET /api/v1/services", s.require(scopeRead, s.listServices))
+	mux.HandleFunc("GET /api/v1/services/{id}", s.require(scopeRead, s.getService))
+	mux.HandleFunc("GET /api/v1/services/{id}/logs", s.require(scopeRead, s.serviceLogs))
+	mux.HandleFunc("POST /api/v1/services/{id}/restart", s.require(scopeRun, s.restartService))
+	mux.HandleFunc("POST /api/v1/services/{id}/start", s.require(scopeRun, s.startService))
+	mux.HandleFunc("POST /api/v1/services/{id}/stop", s.require(scopeRun, s.stopService))
+
 	mux.HandleFunc("GET /api/v1/running", s.require(scopeRead, s.handleRunning))
 	mux.HandleFunc("GET /api/v1/audit", s.require(scopeRead, s.handleAudit))
 	return mux
@@ -304,6 +317,14 @@ func decodeBody(r *http.Request, dst any, allowEmpty bool) error {
 
 func pathID(r *http.Request) (int, error) {
 	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil || id <= 0 {
+		return 0, fmt.Errorf("invalid id")
+	}
+	return id, nil
+}
+
+func pathID64(r *http.Request) (int64, error) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
 		return 0, fmt.Errorf("invalid id")
 	}

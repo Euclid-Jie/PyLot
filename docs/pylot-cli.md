@@ -27,7 +27,7 @@
 |---|---|
 | 查询脚本/工作流/定时/日志/运行状态 | Token（read） |
 | 新建/修改脚本、工作流、定时 | Token（write） |
-| 手动运行 / 停止 | Token（run） |
+| 手动运行 / 停止（脚本、工作流、服务启停重启） | Token（run） |
 | 删除脚本 / 工作流 / 定时 | Token + 设置中开启「删除权限」（admin） |
 
 ## 构建与安装
@@ -76,6 +76,10 @@ pylot-cli schedules ls
 pylot-cli schedules add --workflow 2 --cron "30 8 * * *"
 pylot-cli schedules update 4 --cron "0 10 * * *" --enable
 pylot-cli schedules delete 4 --yes
+
+pylot-cli services ls
+pylot-cli services restart 1
+pylot-cli services logs 1 --lines 100
 ```
 
 工作流 `graph.json` 格式（与界面保存的 Graph 一致，x/y 仅用于界面展示）：
@@ -93,6 +97,11 @@ pylot-cli schedules delete 4 --yes
 - `PATCH /api/v1/scripts/{id}` 回传 `<redacted>` 会保留已存原值；`privateEnv` 整体替换，未出现的键会被移除。
   使用 `pylot-cli scripts update <id> --env K=V` / `--unset-env K` 时 CLI 会自动合并现有键，不会误删。
 - 运行日志 `logOutput` 原样返回：脚本如果自己打印了密钥，日志里会有。
+
+## 日志说明
+
+- **脚本日志**：存在 `run_records.log_output`，运行中会持续追加写入。`pylot-cli scripts logs <id>` 读取最新一条运行记录的完整日志；`pylot-cli scripts logs <id> --follow` 或 `pylot-cli runs watch <recordId> --follow` 会把新增日志增量输出到 stderr，直到运行结束。
+- **服务日志**：来自 PyLot 进程内的会话级内存缓冲（每个服务最多 1000 行，包含 stdout/stderr 标记），**PyLot 重启或服务重新 Start 会清空**；`pylot-cli services logs <id> [--lines N]` 读取。
 
 ## HTTP 端点
 
@@ -118,6 +127,10 @@ pylot-cli schedules delete 4 --yes
 | GET | `/api/v1/workflow-runs/{id}/nodes` | 某次运行的节点状态与 `runRecordId` |
 | GET/POST | `/api/v1/schedules` | 列表（含 `nextRun`）/ 新建（`scriptId` 或 `workflowId` + `cronExpr`） |
 | PATCH/DELETE | `/api/v1/schedules/{id}` | 改 cron / 启停 / 改绑 / 删除(admin) |
+| GET | `/api/v1/services` | 服务列表（含运行状态、PID、端口/URL、最后错误） |
+| GET | `/api/v1/services/{id}` | 服务详情 |
+| GET | `/api/v1/services/{id}/logs?limit=N` | 服务日志（会话内存缓冲，可取末尾 N 行） |
+| POST | `/api/v1/services/{id}/restart` / `start` / `stop` | 重启（等待停止与端口释放后启动）/ 启动 / 停止，返回最新服务信息 |
 
 错误响应统一为 `{"error": "..."}`，状态码：400 校验失败、401 Token 无效、403 无权限或 Host 非法、404 不存在、409 运行中冲突或删除被工作流引用。
 
@@ -125,7 +138,7 @@ pylot-cli schedules delete 4 --yes
 
 - `internal/apiconfig/` — `%LOCALAPPDATA%\PyLot` 下的 runtime/token 文件格式与 Token 生成。
 - `internal/api/` — HTTP 服务、鉴权中间件、脱敏、路由与处理函数。
-- `api_config.go` — App 侧的 API 配置读写、服务启停、审计。
+- `api_config.go` / `api_services.go` — App 侧的 API 配置读写、服务启停与审计适配。
 - `cmd/pylot-cli/` — CLI 客户端。
 - `frontend/src/components/SettingsView.vue` — 「AI 接入（CLI）」设置区块。
 - Wails 事件 `data:changed` — 通过 CLI 写入后通知前端刷新脚本/定时列表。

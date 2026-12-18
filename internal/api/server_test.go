@@ -32,6 +32,9 @@ type fakeBackend struct {
 	nextAuditID    int
 	lists          []db.ScriptList
 	nextListID     int
+	services       map[int64]ServiceInfo
+	serviceLogs    map[int64][]ServiceLogEntry
+	serviceActions []string
 }
 
 func newFakeBackend() *fakeBackend {
@@ -45,6 +48,8 @@ func newFakeBackend() *fakeBackend {
 		nextRecordID:   1,
 		nextAuditID:    1,
 		nextListID:     1,
+		services:       map[int64]ServiceInfo{},
+		serviceLogs:    map[int64][]ServiceLogEntry{},
 	}
 }
 
@@ -302,6 +307,37 @@ func (f *fakeBackend) GetAPIAudit(limit int) []db.APIAuditEntry {
 	defer f.mu.Unlock()
 	return append([]db.APIAuditEntry{}, f.audit...)
 }
+
+func (f *fakeBackend) APIServiceList() []ServiceInfo {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]ServiceInfo, 0, len(f.services))
+	for _, svc := range f.services {
+		out = append(out, svc)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+func (f *fakeBackend) APIServiceLogs(id int64) []ServiceLogEntry {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]ServiceLogEntry{}, f.serviceLogs[id]...)
+}
+
+func (f *fakeBackend) recordServiceAction(action string, id int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.services[id]; !ok {
+		return sql.ErrNoRows
+	}
+	f.serviceActions = append(f.serviceActions, action)
+	return nil
+}
+
+func (f *fakeBackend) RestartService(id int64) error { return f.recordServiceAction("restart", id) }
+func (f *fakeBackend) StartService(id int64) error   { return f.recordServiceAction("start", id) }
+func (f *fakeBackend) StopService(id int64) error    { return f.recordServiceAction("stop", id) }
 
 type testServer struct {
 	backend *fakeBackend
@@ -621,6 +657,92 @@ func TestWorkflowGraphRoundTrip(t *testing.T) {
 	})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("invalid workflow status = %d, want 400", resp.StatusCode)
+	}
+}
+
+func TestServiceListLogsAndRestart(t *testing.T) {
+	backend := newFakeBackend()
+	backend.services[2] = ServiceInfo{ID: 2, Name: "local-api", Command: "python -m app", Port: 8080, Protocol: "http", URL: "http://127.0.0.1:8080", Running: true, Status: "running", PID: 4321}
+	backend.serviceLogs[2] = []ServiceLogEntry{
+		{ID: 1, Line: "boot", Timestamp: "10:00:00"},
+		{ID: 2, Line: "warn", IsError: true, Timestamp: "10:00:01"},
+		{ID: 3, Line: "ready", Timestamp: "10:00:02"},
+	}
+	ts := startTestServer(t, backend, "tok", false)
+
+	resp, body := ts.request(t, http.MethodGet, "/api/v1/services", "tok", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list services status = %d (%s)", resp.StatusCode, body)
+	}
+	var list []ServiceInfo
+	if err := json.Unmarshal(body, &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Name != "local-api" || !list[0].Running || list[0].PID != 4321 {
+		t.Fatalf("unexpected services: %+v", list)
+	}
+
+	resp, body = ts.request(t, http.MethodGet, "/api/v1/services/2", "tok", nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "local-api") {
+		t.Fatalf("get service status = %d (%s)", resp.StatusCode, body)
+	}
+	resp, _ = ts.request(t, http.MethodGet, "/api/v1/services/9", "tok", nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("missing service status = %d, want 404", resp.StatusCode)
+	}
+
+	resp, body = ts.request(t, http.MethodGet, "/api/v1/services/2/logs?limit=2", "tok", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("service logs status = %d (%s)", resp.StatusCode, body)
+	}
+	var logs []ServiceLogEntry
+	if err := json.Unmarshal(body, &logs); err != nil {
+		t.Fatal(err)
+	}
+	if len(logs) != 2 || logs[0].Line != "warn" || logs[1].Line != "ready" {
+		t.Fatalf("unexpected tailed logs: %+v", logs)
+	}
+
+	resp, body = ts.request(t, http.MethodGet, "/api/v1/services/2/logs", "tok", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("full service logs status = %d (%s)", resp.StatusCode, body)
+	}
+	if err := json.Unmarshal(body, &logs); err != nil || len(logs) != 3 {
+		t.Fatalf("full service logs = %s", body)
+	}
+
+	resp, _ = ts.request(t, http.MethodGet, "/api/v1/services/9/logs", "tok", nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("missing service logs status = %d, want 404", resp.StatusCode)
+	}
+
+	for _, action := range []string{"restart", "start", "stop"} {
+		resp, body = ts.request(t, http.MethodPost, fmt.Sprintf("/api/v1/services/2/%s", action), "tok", nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s service status = %d (%s)", action, resp.StatusCode, body)
+		}
+		if !strings.Contains(string(body), "local-api") {
+			t.Fatalf("%s service response missing service info: %s", action, body)
+		}
+	}
+	if strings.Join(backend.serviceActions, ",") != "restart,start,stop" {
+		t.Fatalf("service actions = %v", backend.serviceActions)
+	}
+
+	resp, _ = ts.request(t, http.MethodPost, "/api/v1/services/9/restart", "tok", nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("restart missing service status = %d, want 404", resp.StatusCode)
+	}
+
+	// Restart is a mutating run-scoped call and must be audited.
+	foundAudit := false
+	for _, entry := range backend.audit {
+		if entry.Method == http.MethodPost && entry.Path == "/api/v1/services/2/restart" && entry.Status == http.StatusOK {
+			foundAudit = true
+		}
+	}
+	if !foundAudit {
+		t.Fatalf("restart not audited: %+v", backend.audit)
 	}
 }
 

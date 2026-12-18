@@ -115,6 +115,8 @@ func resourceForPath(path string) string {
 		return "workflows"
 	case strings.HasPrefix(path, "/api/v1/schedules"):
 		return "schedules"
+	case strings.HasPrefix(path, "/api/v1/services"):
+		return "services"
 	default:
 		return "runs"
 	}

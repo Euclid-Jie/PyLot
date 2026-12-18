@@ -225,6 +225,8 @@ func main() {
 		err = cmdWorkflowRuns(rest)
 	case "schedules":
 		err = cmdSchedules(rest)
+	case "services":
+		err = cmdServices(rest)
 	case "lists":
 		err = cmdLists(rest)
 	default:
@@ -300,7 +302,8 @@ const usageText = `pylot-cli — PyLot 本地 CLI（输出均为 JSON）
   scripts delete <id> --yes
   scripts run <id> [--args STR] [--wait] [--follow] [--timeout 10m]
   scripts stop <id>
-  scripts logs <id> [--record ID] [--lines N]    默认最后一条运行记录
+  scripts logs <id> [--record ID] [--lines N] [--follow] [--timeout 10m]
+                                                默认最后一条运行记录；--follow 增量跟随到结束
 
 运行记录：
   runs ls [--limit N]
@@ -326,6 +329,11 @@ const usageText = `pylot-cli — PyLot 本地 CLI（输出均为 JSON）
 脚本列表：
   lists ls
   lists create <name>
+
+服务（长期运行进程；日志为本次会话内存缓冲）：
+  services ls | get <id>
+  services restart <id> | start <id> | stop <id>
+  services logs <id> [--lines N]
 
 示例：
   pylot-cli scripts create --name 净值日报 --script W:\x\daily.py --interpreter W:\x\.venv\Scripts\python.exe --workdir W:\x --cron "0 9 * * 1-5"

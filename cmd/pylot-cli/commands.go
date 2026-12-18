@@ -312,6 +312,8 @@ func cmdScriptLogs(args []string) error {
 	t := newTracker("scripts logs")
 	record := t.fs.Int("record", 0, "指定运行记录 id（默认最新一条）")
 	lines := t.fs.Int("lines", 0, "只保留日志末尾 N 行（0 输出完整日志）")
+	follow := t.fs.Bool("follow", false, "跟随该运行记录直到结束，日志增量输出到 stderr")
+	timeout := t.fs.Duration("timeout", 0, "follow 等待超时，如 10m（0 不限）")
 	t.parse(rest)
 
 	c, err := newClient()
@@ -335,7 +337,12 @@ func cmdScriptLogs(args []string) error {
 		}
 		recID = runs[0].ID
 	}
-	raw, err := c.do("GET", fmt.Sprintf("/api/v1/runs/%d", recID), nil)
+	var raw json.RawMessage
+	if *follow {
+		raw, err = waitRun(c, recID, true, *timeout)
+	} else {
+		raw, err = c.do("GET", fmt.Sprintf("/api/v1/runs/%d", recID), nil)
+	}
 	if err != nil {
 		return err
 	}
@@ -903,6 +910,90 @@ func cmdSchedules(args []string) error {
 	}
 }
 
+// --- services ---
+
+func cmdServices(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("用法: pylot-cli services ls|get|restart|start|stop|logs")
+	}
+	action, rest := args[0], args[1:]
+	switch action {
+	case "ls":
+		c, err := newClient()
+		if err != nil {
+			return err
+		}
+		raw, err := c.do("GET", "/api/v1/services", nil)
+		if err != nil {
+			return err
+		}
+		printRaw(raw)
+		return nil
+	case "get":
+		id, _, err := splitID(rest, "services get")
+		if err != nil {
+			return err
+		}
+		c, err := newClient()
+		if err != nil {
+			return err
+		}
+		raw, err := c.do("GET", fmt.Sprintf("/api/v1/services/%d", id), nil)
+		if err != nil {
+			return err
+		}
+		printRaw(raw)
+		return nil
+	case "restart":
+		return cmdServiceAction(rest, "services restart", "restart")
+	case "start":
+		return cmdServiceAction(rest, "services start", "start")
+	case "stop":
+		return cmdServiceAction(rest, "services stop", "stop")
+	case "logs":
+		id, rest, err := splitID(rest, "services logs")
+		if err != nil {
+			return err
+		}
+		t := newTracker("services logs")
+		lines := t.fs.Int("lines", 0, "只保留末尾 N 行（0 输出全部缓冲，最多 1000 行）")
+		t.parse(rest)
+		c, err := newClient()
+		if err != nil {
+			return err
+		}
+		path := fmt.Sprintf("/api/v1/services/%d/logs", id)
+		if *lines > 0 {
+			path += fmt.Sprintf("?limit=%d", *lines)
+		}
+		raw, err := c.do("GET", path, nil)
+		if err != nil {
+			return err
+		}
+		printRaw(raw)
+		return nil
+	default:
+		return fmt.Errorf("未知子命令 services %s", action)
+	}
+}
+
+func cmdServiceAction(args []string, cmdName, action string) error {
+	id, _, err := splitID(args, cmdName)
+	if err != nil {
+		return err
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	raw, err := c.do("POST", fmt.Sprintf("/api/v1/services/%d/%s", id, action), nil)
+	if err != nil {
+		return err
+	}
+	printRaw(raw)
+	return nil
+}
+
 // --- script lists ---
 
 func cmdLists(args []string) error {
@@ -965,11 +1056,12 @@ func schemaDoc() any {
 			"health",
 			"running",
 			"audit [--limit N]",
-			"scripts ls | get <id> | create ... | update <id> ... | delete <id> --yes | run <id> [--args S] [--wait] [--follow] [--timeout D] | stop <id> | logs <id> [--record ID] [--lines N]",
+			"scripts ls | get <id> | create ... | update <id> ... | delete <id> --yes | run <id> [--args S] [--wait] [--follow] [--timeout D] | stop <id> | logs <id> [--record ID] [--lines N] [--follow] [--timeout D]",
 			"runs ls [--limit N] | get <recordId> | watch <recordId> [--follow] [--timeout D]",
 			"workflows ls | get <id> | create --name N --graph FILE|- | update <id> [--name N] [--graph FILE|-] | delete <id> --yes | run <id> [--wait] [--timeout D] | stop <id> | runs <id>",
 			"workflow-runs nodes <workflowRunId>",
 			"schedules ls | add (--script ID|--workflow ID) --cron CRON [--disabled] | update <id> [--cron CRON] [--enable|--disable] [--script ID|--workflow ID] | delete <id> --yes",
+			"services ls | get <id> | restart <id> | start <id> | stop <id> | logs <id> [--lines N]",
 			"lists ls | create <name>",
 			"schema",
 		},
@@ -1002,6 +1094,12 @@ func schemaDoc() any {
 			{"method": "POST", "path": "/api/v1/schedules"},
 			{"method": "PATCH", "path": "/api/v1/schedules/{id}"},
 			{"method": "DELETE", "path": "/api/v1/schedules/{id}"},
+			{"method": "GET", "path": "/api/v1/services"},
+			{"method": "GET", "path": "/api/v1/services/{id}"},
+			{"method": "GET", "path": "/api/v1/services/{id}/logs?limit=N"},
+			{"method": "POST", "path": "/api/v1/services/{id}/restart"},
+			{"method": "POST", "path": "/api/v1/services/{id}/start"},
+			{"method": "POST", "path": "/api/v1/services/{id}/stop"},
 		},
 		"graphFormat": map[string]any{
 			"nodes":  "[] {id: string, scriptId: number, x: number, y: number}",
@@ -1014,6 +1112,7 @@ func schemaDoc() any {
 			"cron 使用 5 位标准表达式（分 时 日 月 周），如 \"0 9 * * 1-5\"。",
 			"schedules 的 scriptId 为负表示目标是工作流（-workflowId），正常情况请用 workflowId 字段。",
 			"运行记录中的 status: running | success | error | timeout | killed。",
+			"服务日志来自本次会话的内存缓冲（每个服务最多最近 1000 行，PyLot 重启或服务重新 Start 会清空）；脚本日志存在 run_records.log_output，运行中也会持续写入。",
 			"所有写操作都会记录到 audit；运行与修改立即在 PyLot 界面生效。",
 		},
 	}
