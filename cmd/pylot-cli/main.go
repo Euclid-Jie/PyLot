@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"script-manager/internal/apiconfig"
+	"script-manager/internal/version"
 )
 
 type client struct {
@@ -200,6 +201,9 @@ func main() {
 	case "-h", "--help", "help":
 		fmt.Print(usageText)
 		return
+	case "version", "--version", "-v":
+		printAny(map[string]string{"name": "pylot-cli", "version": version.Version})
+		return
 	case "schema":
 		printAny(schemaDoc())
 		return
@@ -281,6 +285,9 @@ func cmdAudit(args []string) error {
 }
 
 const usageText = `pylot-cli — PyLot 本地 CLI（输出均为 JSON）
+
+版本：
+  version / --version           输出 CLI 版本（JSON）
 
 连接方式：
   从 %LOCALAPPDATA%\PyLot\runtime.json 读取端口、从 api_token 读取 Token；

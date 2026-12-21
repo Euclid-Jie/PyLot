@@ -32,12 +32,14 @@
 
 ## 构建与安装
 
+发布包（GitHub Releases）同时提供 `PyLot.exe` 与 `pylot-cli.exe`：下载 `pylot-cli.exe` 后把所在目录加入 PATH，或复制到 PATH 中的目录（例如 `%USERPROFILE%\.pi\agent\bin`）。
+
+从源码构建：
+
 ```powershell
 cd W:\WorkSpace\PyLot
 go build -o build\bin\pylot-cli.exe .\cmd\pylot-cli
 ```
-
-把 `build\bin` 加入 PATH，或把 `pylot-cli.exe` 复制到 PATH 中的目录（例如 `%USERPROFILE%\.pi\agent\bin`）。
 CLI 默认从 `%LOCALAPPDATA%\PyLot\` 读取端口与 Token，也可用环境变量覆盖：
 
 - `PYLOT_API_URL`（如 `http://127.0.0.1:17321`）
@@ -59,7 +61,8 @@ frontmatter 设了 `disable-model-invocation: true`：模型不会自动调用�
 所有命令输出 JSON（便于其他 AI 解析）；错误写到 stderr 且退出码非 0。
 
 ```powershell
-pylot-cli health
+pylot-cli version                    # CLI 版本（JSON）
+pylot-cli health                     # 连通性 / PyLot 版本 / 是否具备 admin
 pylot-cli schema                       # 机器可读的命令/端点清单
 pylot-cli scripts ls
 pylot-cli scripts create --name 净值日报 --script W:\x\daily.py `
@@ -109,7 +112,7 @@ pylot-cli services logs 1 --lines 100
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/v1/health` | 连通性 / 版本 / 是否具备 admin |
+| GET | `/api/v1/health` | 连通性 / 版本（`version`）/ 是否具备 admin |
 | GET | `/api/v1/running` | 正在运行的脚本与工作流 |
 | GET | `/api/v1/audit?limit=50` | 写操作审计 |
 | GET/POST | `/api/v1/scripts` | 列表 / 新建 |

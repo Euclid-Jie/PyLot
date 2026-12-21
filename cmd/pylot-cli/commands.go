@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"script-manager/internal/apiconfig"
+	"script-manager/internal/version"
 )
 
 // --- scripts ---
@@ -1037,6 +1038,7 @@ func cmdLists(args []string) error {
 func schemaDoc() any {
 	return map[string]any{
 		"name":        "pylot-cli",
+		"version":     version.Version,
 		"description": "PyLot 本地任务/工作流/定时 CLI。所有命令输出 JSON；错误输出到 stderr 且退出码非 0。",
 		"connection": map[string]any{
 			"transport":   "HTTP loopback 127.0.0.1",
@@ -1053,6 +1055,7 @@ func schemaDoc() any {
 			"admin": "删除操作（需在设置中允许删除权限）",
 		},
 		"commands": []string{
+			"version",
 			"health",
 			"running",
 			"audit [--limit N]",

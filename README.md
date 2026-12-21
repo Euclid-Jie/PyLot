@@ -44,7 +44,9 @@
 
 ## 安装
 
-前往 [Releases](../../releases) 页面下载最新版本的 `PyLot-windows-amd64.exe`，双击运行即可，无需安装，无需配置运行环境。
+前往 [Releases](../../releases) 页面下载最新版本的 `PyLot.exe`，双击运行即可，无需安装，无需配置运行环境。
+
+如需使用命令行客户端，同时下载 `pylot-cli.exe` 并放到 PATH 中的目录，然后在 PyLot「设置 → AI 接入（CLI）」启用本地 API，详见 [docs/pylot-cli.md](docs/pylot-cli.md)。
 
 数据库文件（`script-manager.db`）会创建在与 exe 相同的目录下。**建议将 exe 放在一个固定的文件夹里，而不是桌面或下载目录。**
 
@@ -163,6 +165,7 @@ PyLot 支持通过 [lark-cli](https://github.com/chyroc/lark_cli) 在脚本或�
 - **审计**：写操作记入 `api_audit` 表（最近 500 条，7 天清理），`pylot-cli audit` 查看。
 
 ```powershell
+pylot-cli version
 pylot-cli health
 pylot-cli scripts create --name 净值日报 --script W:\x\daily.py --interpreter W:\x\.venv\Scripts\python.exe --workdir W:\x --cron "0 9 * * 1-5"
 pylot-cli scripts run 3 --wait --follow

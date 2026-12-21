@@ -21,6 +21,7 @@ import (
 
 	"script-manager/internal/db"
 	"script-manager/internal/scheduler"
+	"script-manager/internal/version"
 )
 
 // Backend is the subset of the App methods exposed over HTTP.
@@ -205,11 +206,12 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	admin := s.admin
 	s.mu.RUnlock()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":    true,
-		"app":   "PyLot",
-		"pid":   os.Getpid(),
-		"admin": admin,
-		"time":  time.Now(),
+		"ok":      true,
+		"app":     "PyLot",
+		"version": version.Version,
+		"pid":     os.Getpid(),
+		"admin":   admin,
+		"time":    time.Now(),
 	})
 }
 

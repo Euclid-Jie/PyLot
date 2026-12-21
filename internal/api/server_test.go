@@ -413,6 +413,13 @@ func TestRequiresBearerTokenAndHostCheck(t *testing.T) {
 	if got := resp.Header.Get("Access-Control-Allow-Origin"); got != "" {
 		t.Fatalf("unexpected CORS header %q", got)
 	}
+	var health map[string]any
+	if err := json.Unmarshal(body, &health); err != nil {
+		t.Fatalf("health response is not JSON: %v (%s)", err, body)
+	}
+	if version, _ := health["version"].(string); version == "" {
+		t.Fatalf("health response missing version: %s", body)
+	}
 
 	// DNS rebinding style Host header must be rejected even with a valid token.
 	req, err := http.NewRequest(http.MethodGet, ts.base+"/api/v1/health", nil)
