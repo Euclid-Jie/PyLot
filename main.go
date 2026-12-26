@@ -11,7 +11,6 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
-	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 //go:embed all:frontend/dist
@@ -55,12 +54,9 @@ func main() {
 			app.startup(ctx)
 			close(ctxReady)
 		},
-		OnShutdown: app.shutdown,
-		OnBeforeClose: func(ctx context.Context) bool {
-			runtime.WindowHide(ctx)
-			return true
-		},
-		Bind: []interface{}{app},
+		OnShutdown:        app.shutdown,
+		HideWindowOnClose: true,
+		Bind:              []interface{}{app},
 	})
 
 	if err != nil {

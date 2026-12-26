@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -41,6 +44,40 @@ func TestWaitForStartupReturnsInitializationError(t *testing.T) {
 	if err := app.waitForStartup(); !errors.Is(err, want) {
 		t.Fatalf("waitForStartup() error = %v, want wrapped %v", err, want)
 	}
+}
+
+func TestServiceAutoStartQueueSpacing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		startedAt := time.Now()
+		var ids []int64
+		var delays []time.Duration
+		runServiceAutoStartQueue(t.Context(), []int64{1, 2, 3}, func(id int64) {
+			ids = append(ids, id)
+			delays = append(delays, time.Since(startedAt))
+		})
+		if !slices.Equal(ids, []int64{1, 2, 3}) {
+			t.Fatalf("started services = %v, want [1 2 3]", ids)
+		}
+		want := []time.Duration{10 * time.Second, 15 * time.Second, 20 * time.Second}
+		if !slices.Equal(delays, want) {
+			t.Fatalf("start times = %v, want %v", delays, want)
+		}
+	})
+}
+
+func TestServiceAutoStartQueueCancelsPendingServices(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var ids []int64
+		runServiceAutoStartQueue(ctx, []int64{1, 2}, func(id int64) {
+			ids = append(ids, id)
+			cancel()
+		})
+		if !slices.Equal(ids, []int64{1}) {
+			t.Fatalf("started services = %v, want [1]", ids)
+		}
+	})
 }
 
 func TestExistingDirectory(t *testing.T) {

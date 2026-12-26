@@ -14,6 +14,10 @@ export function AddService(arg1, arg2, arg3, arg4, arg5, arg6) {
   return window['go']['main']['App']['AddService'](arg1, arg2, arg3, arg4, arg5, arg6);
 }
 
+export function AdoptService(arg1) {
+  return window['go']['main']['App']['AdoptService'](arg1);
+}
+
 export function ClearServiceLogs(arg1) {
   return window['go']['main']['App']['ClearServiceLogs'](arg1);
 }
@@ -140,6 +144,10 @@ export function GetWorkflows() {
 
 export function InferFromScriptPath(arg1) {
   return window['go']['main']['App']['InferFromScriptPath'](arg1);
+}
+
+export function ListServiceCandidates() {
+  return window['go']['main']['App']['ListServiceCandidates']();
 }
 
 export function ListServices() {

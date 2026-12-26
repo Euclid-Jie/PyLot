@@ -84,7 +84,7 @@ function workDirName(script) {
 </script>
 
 <style scoped>
-.script-list-pane { width: 270px; min-width: 230px; flex: 0 0 270px; display: flex; flex-direction: column; overflow: hidden; border-right: 1px solid var(--border); background: var(--sidebar-bg); }
+.script-list-pane { width: 270px; min-width: 230px; flex: 0 0 270px; display: flex; flex-direction: column; overflow: hidden; border-right: 1px solid var(--border); background: color-mix(in srgb, var(--sidebar-bg) 60%, var(--bg)); }
 header { min-height: 66px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
 header h2 { overflow: hidden; color: var(--text); font-size: var(--type-section-title); font-weight: var(--weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
 header span { display: block; margin-top: 2px; color: var(--text-muted); font-size: var(--type-caption); }
@@ -96,7 +96,8 @@ header span { display: block; margin-top: 2px; color: var(--text-muted); font-si
 .script-rows { min-height: 0; flex: 1; overflow-y: auto; padding: 0 8px 12px; }
 .script-row { width: 100%; min-height: 52px; display: grid; grid-template-columns: 20px minmax(0, 1fr) 10px; align-items: center; gap: 8px; padding: 7px 9px; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--text-dim); text-align: left; }
 .script-row:hover { background: var(--surface-hover); color: var(--text); }
-.script-row.active { border-color: rgba(59, 130, 246, .24); background: var(--accent-dim); color: var(--accent); }
+.script-row.active { position: relative; background: var(--accent-dim); color: var(--text); }
+.script-row.active::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px; border-radius: 2px; background: var(--accent); }
 .file-mark { align-self: flex-start; margin-top: 3px; color: var(--text-muted); }
 .script-row.active .file-mark { color: var(--accent); }
 .script-row-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }

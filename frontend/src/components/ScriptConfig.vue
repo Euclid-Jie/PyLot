@@ -3,10 +3,7 @@
     <div class="config-header ui-page-header">
       <div class="config-title">
         <button class="mobile-back ui-icon-btn" title="返回脚本列表" aria-label="返回脚本列表" @click="store.closeScriptDetail()"><UiIcon name="chevronLeft" /></button>
-        <div>
-          <h2>{{ isNew ? '新建脚本' : form.name || '脚本配置' }}</h2>
-          <p class="ui-page-subtitle">配置运行环境、参数和私有环境变量</p>
-        </div>
+        <h2>{{ isNew ? '新建脚本' : form.name || '脚本配置' }}</h2>
       </div>
       <div class="header-actions">
         <span v-if="isRunning" class="ui-status running">运行中</span>
@@ -41,6 +38,7 @@
         ></textarea>
       </div>
 
+      <h3 class="runtime-heading">运行环境</h3>
       <div class="form-row">
         <label>启动模式</label>
         <div class="mode-toggle">
@@ -386,14 +384,16 @@ fieldset:disabled { opacity: 0.4; pointer-events: none; }
 
 /* Unified desktop form treatment. */
 .script-config { max-width: 1180px; margin: 0 auto; }
-.config-header { margin-bottom: 22px; }
-.config-header h2 { font-size: var(--type-page-title); }
+.config-header { margin-bottom: 16px; }
+.config-header h2 { font-size: 24px; overflow-wrap: anywhere; }
 .header-actions { gap: 6px; flex-wrap: nowrap; }
 .danger-icon:hover { border-color: rgba(248, 81, 73, .35); background: var(--red-dim); color: var(--red); }
 .action-message { margin: -10px 0 14px; padding: 8px 10px; border: 1px solid rgba(248, 81, 73, .28); border-radius: var(--radius); background: var(--red-dim); color: var(--red); font-size: var(--type-label); }
-.form-body { display: flex; flex-direction: column; gap: 0; }
+.form-body { display: flex; flex-direction: column; gap: 0; min-inline-size: 0; }
 .form-row { min-height: 44px; margin-bottom: 6px; }
+.form-row .ui-input, .env-row input { min-width: 0; }
 .form-row > label:first-child { width: 88px; color: var(--text-dim); font-size: var(--type-label); font-weight: var(--weight-regular); text-align: left; }
+.description-row > label { padding-top: 8px; }
 .label-inline { font-size: var(--type-label); font-weight: var(--weight-regular); }
 .form-row input, .form-row select, .form-row textarea, .env-row input { min-height: var(--control-lg); padding: 7px 10px; border-color: var(--border); border-radius: var(--radius); background: var(--input-bg); color: var(--text); font-size: var(--type-body); }
 .form-row > button.ui-btn { min-height: var(--control-lg); padding: 0 12px; background: var(--surface); color: var(--text-dim); }
@@ -401,13 +401,14 @@ fieldset:disabled { opacity: 0.4; pointer-events: none; }
 .mode-toggle { background: var(--input-bg); }
 .mode-btn { min-height: 34px; padding: 0 18px; font-size: var(--type-body); }
 .mode-btn.active { background: var(--accent-dim); color: var(--accent); }
-.form-section { margin-top: 18px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
-.section-header { margin-bottom: 12px; padding-bottom: 10px; }
-.section-header span { color: var(--text-dim); font-size: var(--type-section-title); font-weight: var(--weight-semibold); }
+.runtime-heading, .form-section { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.runtime-heading { margin-bottom: 5px; }
+.section-header { margin-bottom: 6px; padding-bottom: 0; border-bottom: 0; }
+.runtime-heading, .section-header span { color: var(--text); font-size: var(--type-section-title); font-weight: var(--weight-semibold); }
 .env-row { min-height: 36px; margin-bottom: 7px; }
 .env-row:last-child { margin-bottom: 0; }
 .env-row .ui-icon-btn { width: 30px; height: 30px; }
-fieldset:disabled { opacity: .62; }
+fieldset:disabled { opacity: .85; }
 @media (max-width: 980px) {
   .config-header { align-items: flex-start; }
   .header-actions { flex-wrap: wrap; justify-content: flex-end; }

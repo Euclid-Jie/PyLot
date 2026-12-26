@@ -224,7 +224,7 @@ function normalizeError(error) {
 .list-row span, .list-main span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list-row strong, .list-main strong { color: var(--text-muted); font-size: var(--type-caption); font-weight: var(--weight-medium); }
 .list-row:hover, .managed-row:hover { background: var(--surface-hover); color: var(--text); }
-.list-row.active, .managed-row.active { border-color: rgba(59, 130, 246, .22); background: var(--accent-dim); color: var(--accent); }
+.list-row.active, .managed-row.active { background: var(--accent-dim); color: var(--accent); }
 .managed-row { position: relative; min-height: 34px; display: grid; grid-template-columns: minmax(0, 1fr) 27px; align-items: center; border: 1px solid transparent; border-radius: var(--radius); color: var(--text-dim); }
 .list-main { min-width: 0; min-height: 32px; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 7px; padding: 0 2px 0 8px; border: 0; background: transparent; color: inherit; font-size: var(--type-body); text-align: left; }
 .row-menu-btn { width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: var(--radius); background: transparent; color: var(--text-muted); opacity: 0; }

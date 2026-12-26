@@ -9,7 +9,7 @@
         <button class="ui-icon-btn" title="历史记录" aria-label="历史记录" @click="showHistory = true"><UiIcon name="history" /></button>
         <button class="ui-icon-btn" :disabled="!workDir" title="在 VS Code 中打开工作目录" aria-label="在 VS Code 中打开工作目录" @click="openWorkDir"><UiIcon name="terminal" /></button>
         <button class="ui-icon-btn" title="清空输出" aria-label="清空输出" @click="store.clearLogs()"><UiIcon name="delete" /></button>
-        <button class="ui-icon-btn" title="折叠输出面板" aria-label="折叠输出面板" @click="$emit('collapse')"><UiIcon name="chevronDown" /></button>
+        <button class="ui-icon-btn" title="折叠输出面板" aria-label="折叠输出面板" aria-expanded="true" @click="$emit('collapse')"><UiIcon name="chevronDown" /></button>
       </div>
     </div>
     <div v-if="openError" class="log-tool-error" role="alert">{{ openError }}</div>
@@ -24,7 +24,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { OpenInVSCode } from '../../wailsjs/go/main/App.js'
 import { useMainStore } from '../stores/main.js'
 import HistoryModal from './HistoryModal.vue'
@@ -44,11 +44,9 @@ const filteredLogs = computed(() => {
   return store.currentLogs.filter(entry => (!errorsOnly.value || entry.isError) && (!keyword || `${entry.timestamp} ${entry.line}`.toLocaleLowerCase().includes(keyword)))
 })
 
-watch(() => store.currentLogs.length, async () => {
-  if (!autoFollow.value) return
-  await nextTick()
-  if (logBody.value) logBody.value.scrollTop = logBody.value.scrollHeight
-})
+watch([logBody, () => store.currentLogs.length, autoFollow], () => {
+  if (autoFollow.value && logBody.value) logBody.value.scrollTop = logBody.value.scrollHeight
+}, { flush: 'post' })
 
 function handleScroll() {
   if (!logBody.value) return
@@ -68,9 +66,9 @@ async function openWorkDir() {
 
 <style scoped>
 .log-panel { height: 100%; display: flex; flex-direction: column; background: var(--bg); }
-.log-toolbar { min-height: 42px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 10px 5px 14px; border-bottom: 1px solid var(--border); background: var(--sidebar-bg); }
+.log-toolbar { min-height: 42px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 10px 5px 16px; border-bottom: 1px solid var(--border); background: var(--sidebar-bg); }
 .log-heading, .log-tools { display: flex; align-items: center; }
-.log-heading { gap: 7px; color: var(--text-dim); font-size: var(--type-body); font-weight: var(--weight-semibold); }
+.log-heading { flex-shrink: 0; gap: 9px; color: var(--text-dim); font-size: var(--type-body); font-weight: var(--weight-medium); }
 .log-heading strong { min-width: 20px; padding: 0 5px; border-radius: 999px; background: var(--surface-hover); color: var(--text-muted); font-size: var(--type-caption); text-align: center; }
 .log-tools { gap: 4px; }
 .log-search { width: min(180px, 20vw); height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--input-bg); color: var(--text-muted); }

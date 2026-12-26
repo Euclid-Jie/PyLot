@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"script-manager/internal/commandline"
@@ -15,12 +14,13 @@ import (
 )
 
 const (
-	StatusStopped  = "stopped"
-	StatusStarting = "starting"
-	StatusRunning  = "running"
-	StatusStopping = "stopping"
-	StatusExited   = "exited"
-	StatusFailed   = "failed"
+	StatusStopped      = "stopped"
+	StatusStarting     = "starting"
+	StatusRunning      = "running"
+	StatusStopping     = "stopping"
+	StatusExited       = "exited"
+	StatusFailed       = "failed"
+	StatusPortConflict = "port_conflict"
 
 	maxLogLines = 1000
 )
@@ -83,7 +83,7 @@ func (w *lineWriter) Flush() {
 }
 
 type runtimeState struct {
-	cmd           *exec.Cmd
+	process       *os.Process
 	status        string
 	pid           int
 	startedAt     time.Time
@@ -99,10 +99,14 @@ var (
 	states = map[int64]*runtimeState{}
 )
 
-func Start(id int64, command, workDir string, cbs Callbacks) error {
+func Start(id int64, command, workDir string, port int, cbs Callbacks) error {
 	mu.Lock()
 	st := ensureStateLocked(id)
-	if st.cmd != nil {
+	if st.status == StatusStarting {
+		mu.Unlock()
+		return nil
+	}
+	if st.process != nil {
 		snap := snapshotLocked(id, st)
 		mu.Unlock()
 		emitStatus(cbs, snap)
@@ -120,9 +124,22 @@ func Start(id int64, command, workDir string, cbs Callbacks) error {
 	mu.Unlock()
 	emitStatus(cbs, snap)
 
+	if port > 0 {
+		owner, err := FindPortOwner(port)
+		if err != nil {
+			emitStatus(cbs, failStart(id, StatusFailed, err))
+			return err
+		}
+		if owner != nil {
+			err := fmt.Errorf("端口 %d 已被 PID %d (%s) 占用，本次未启动", port, owner.PID, owner.ProcessName)
+			emitStatus(cbs, failStart(id, StatusPortConflict, err))
+			return err
+		}
+	}
+
 	exe, args, err := commandline.Parse(command)
 	if err != nil {
-		snap = failStart(id, err)
+		snap = failStart(id, StatusFailed, err)
 		emitStatus(cbs, snap)
 		return err
 	}
@@ -133,7 +150,6 @@ func Start(id int64, command, workDir string, cbs Callbacks) error {
 		cmd.Dir = workDir
 	}
 	cmd.Env = append(os.Environ(), "PYTHONIOENCODING=utf-8")
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 
 	var stdoutWriter, stderrWriter *lineWriter
 	stdoutWriter = &lineWriter{onLine: func(line string) { appendLog(id, line, false, cbs) }}
@@ -141,15 +157,16 @@ func Start(id int64, command, workDir string, cbs Callbacks) error {
 	cmd.Stdout = stdoutWriter
 	cmd.Stderr = stderrWriter
 
-	if err := cmd.Start(); err != nil {
-		snap = failStart(id, err)
+	closeJob, err := startInJob(cmd)
+	if err != nil {
+		snap = failStart(id, StatusFailed, err)
 		emitStatus(cbs, snap)
 		return err
 	}
 
 	mu.Lock()
 	st = ensureStateLocked(id)
-	st.cmd = cmd
+	st.process = cmd.Process
 	st.status = StatusRunning
 	st.pid = cmd.Process.Pid
 	st.startedAt = time.Now()
@@ -157,14 +174,17 @@ func Start(id int64, command, workDir string, cbs Callbacks) error {
 	mu.Unlock()
 	emitStatus(cbs, snap)
 
-	go waitForExit(id, cmd, stdoutWriter, stderrWriter, cbs)
+	go func() {
+		defer closeJob()
+		waitForExit(id, cmd, stdoutWriter, stderrWriter, cbs)
+	}()
 	return nil
 }
 
 func Stop(id int64) (Snapshot, error) {
 	mu.Lock()
 	st := ensureStateLocked(id)
-	if st.cmd == nil {
+	if st.process == nil {
 		st.status = StatusStopped
 		st.pid = 0
 		st.stopRequested = false
@@ -173,13 +193,23 @@ func Stop(id int64) (Snapshot, error) {
 		return snap, nil
 	}
 
-	cmd := st.cmd
+	process := st.process
 	st.status = StatusStopping
 	st.stopRequested = true
 	snap := snapshotLocked(id, st)
 	mu.Unlock()
 
-	err := processutil.KillTree(cmd.Process.Pid)
+	err := processutil.KillTree(process.Pid)
+	if err != nil {
+		mu.Lock()
+		if st.process == process {
+			st.status = StatusRunning
+			st.stopRequested = false
+			st.lastError = err.Error()
+		}
+		snap = snapshotLocked(id, st)
+		mu.Unlock()
+	}
 	return snap, err
 }
 
@@ -207,7 +237,7 @@ func ClearLogs(id int64) {
 func IsRunning(id int64) bool {
 	mu.Lock()
 	defer mu.Unlock()
-	return ensureStateLocked(id).cmd != nil
+	return ensureStateLocked(id).process != nil
 }
 
 func WaitStopped(id int64, timeout time.Duration) error {
@@ -233,7 +263,7 @@ func StopAll() {
 	mu.Lock()
 	ids := make([]int64, 0, len(states))
 	for id, st := range states {
-		if st.cmd != nil {
+		if st.process != nil {
 			ids = append(ids, id)
 		}
 	}
@@ -254,18 +284,21 @@ func waitForExit(id int64, cmd *exec.Cmd, stdoutWriter, stderrWriter *lineWriter
 	err := cmd.Wait()
 	stdoutWriter.Flush()
 	stderrWriter.Flush()
+	finishExit(id, cmd.Process, processExitCode(cmd, err), err, cbs)
+}
 
+func finishExit(id int64, process *os.Process, code int, err error, cbs Callbacks) {
 	mu.Lock()
 	st, ok := states[id]
-	if !ok || st.cmd != cmd {
+	if !ok || st.process != process {
 		mu.Unlock()
 		return
 	}
 
-	st.cmd = nil
+	st.process = nil
 	st.pid = 0
 	st.stoppedAt = time.Now()
-	st.exitCode = processExitCode(cmd, err)
+	st.exitCode = code
 	switch {
 	case st.stopRequested:
 		st.status = StatusStopped
@@ -284,12 +317,12 @@ func waitForExit(id int64, cmd *exec.Cmd, stdoutWriter, stderrWriter *lineWriter
 	emitStatus(cbs, snap)
 }
 
-func failStart(id int64, err error) Snapshot {
+func failStart(id int64, status string, err error) Snapshot {
 	mu.Lock()
 	defer mu.Unlock()
 	st := ensureStateLocked(id)
-	st.cmd = nil
-	st.status = StatusFailed
+	st.process = nil
+	st.status = status
 	st.pid = 0
 	st.stoppedAt = time.Now()
 	st.exitCode = -1
@@ -332,7 +365,7 @@ func snapshotLocked(id int64, st *runtimeState) Snapshot {
 	return Snapshot{
 		ID:        id,
 		Status:    st.status,
-		Running:   st.cmd != nil,
+		Running:   st.process != nil,
 		PID:       st.pid,
 		StartedAt: formatTime(st.startedAt),
 		StoppedAt: formatTime(st.stoppedAt),

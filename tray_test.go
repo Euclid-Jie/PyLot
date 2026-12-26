@@ -58,6 +58,18 @@ func TestTrayHandlerSetBeforeRun(t *testing.T) {
 	}
 }
 
+func TestTrayQuitIsNotBlockedByWindowClose(t *testing.T) {
+	mainSrc := readSource(t, "main.go")
+	if strings.Contains(mainSrc, "OnBeforeClose:") || !strings.Contains(mainSrc, "HideWindowOnClose: true") {
+		t.Fatal("关窗隐藏应使用 HideWindowOnClose，OnBeforeClose 也会拦截托盘退出")
+	}
+	traySrc := readSource(t, "tray.go")
+	_, quitCase, found := strings.Cut(traySrc, "case <-quit.ClickedCh:")
+	if !found || !strings.Contains(quitCase, "wailsruntime.Quit(t.app.ctx)") {
+		t.Fatal("托盘退出必须通过 Wails 触发 OnShutdown 清理")
+	}
+}
+
 func readSource(t *testing.T, name string) string {
 	t.Helper()
 	data, err := os.ReadFile(name)

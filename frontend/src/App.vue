@@ -23,10 +23,11 @@
       </div>
 
       <template v-if="showGlobalLogFooter">
-        <button v-if="logCollapsed" class="log-collapsed" title="展开输出面板" @click="expandLog">
+        <button v-if="logCollapsed || !logExpanded" class="log-collapsed" aria-label="展开输出面板" aria-expanded="false" @click="expandLog">
           <UiIcon name="terminal" />
           <span>输出</span>
-          <strong v-if="store.currentLogs.length">{{ store.currentLogs.length }}</strong>
+          <span class="log-summary">{{ store.currentLogs.length ? `${store.currentLogs.length} 行` : selectedScriptRunning ? '等待输出' : '暂无输出' }}</span>
+          <UiIcon class="log-expand-icon" name="chevronUp" />
         </button>
         <footer v-else class="log-footer" :style="{ height: `${logHeight}px` }">
           <div class="resize-handle" @mousedown="startResize"></div>
@@ -51,7 +52,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { EventsOn } from '../wailsjs/runtime/runtime.js'
 import { GetRunningScripts, GetRunningWorkflows, GetWindowSize, SetWindowSize } from '../wailsjs/go/main/App.js'
 import { useMainStore } from './stores/main.js'
@@ -72,8 +73,14 @@ const store = useMainStore()
 const alertData = ref(null)
 const logHeight = ref(Number(localStorage.getItem('logHeight')) || 240)
 const logCollapsed = ref(localStorage.getItem('logCollapsed') === '1')
+const logExpanded = ref(false)
 const showGlobalLogFooter = computed(() => store.currentView === 'script' && store.selectedScriptID > 0)
+const selectedScriptRunning = computed(() => store.runningScripts.has(store.selectedScriptID))
 let resizing = false
+
+watch([() => store.selectedScriptID, () => store.currentLogs.length], ([scriptID, count], [previousID]) => {
+  if (scriptID !== previousID || count > 0) logExpanded.value = count > 0
+})
 
 function startResize(event) { resizing = true; event.preventDefault() }
 function onMouseMove(event) {
@@ -86,7 +93,11 @@ function stopResize() {
   localStorage.setItem('logHeight', String(logHeight.value))
 }
 function collapseLog() { logCollapsed.value = true; localStorage.setItem('logCollapsed', '1') }
-function expandLog() { logCollapsed.value = false; localStorage.setItem('logCollapsed', '0') }
+function expandLog() {
+  logExpanded.value = true
+  logCollapsed.value = false
+  localStorage.setItem('logCollapsed', '0')
+}
 
 async function saveWindowState() {
   const [width, height] = await GetWindowSize()
@@ -137,12 +148,14 @@ onUnmounted(() => {
 .empty-state h1 { margin-bottom: 7px; color: var(--text); font-size: var(--type-page-title); font-weight: var(--weight-semibold); }
 .empty-state p { max-width: 430px; color: var(--text-muted); font-size: var(--type-body); }
 .empty-actions { display: flex; gap: 8px; margin-top: 22px; }
-.log-footer { position: relative; min-height: 140px; flex-shrink: 0; border-top: 1px solid var(--border); }
+.log-footer { position: relative; min-height: 140px; max-height: 55vh; flex-shrink: 0; border-top: 1px solid var(--border); }
 .resize-handle { position: absolute; z-index: 10; top: -3px; right: 0; left: 0; height: 6px; cursor: ns-resize; }
 .resize-handle:hover { background: var(--accent); }
-.log-collapsed { position: absolute; right: 14px; bottom: 14px; z-index: 20; min-height: 34px; display: flex; align-items: center; gap: 7px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-raised); color: var(--text-dim); box-shadow: 0 6px 20px rgba(0, 0, 0, .22); }
-.log-collapsed:hover { border-color: var(--border-strong); color: var(--text); }
-.log-collapsed strong { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent-dim); color: var(--accent); font-size: var(--type-caption); }
+.log-collapsed { min-height: 42px; flex-shrink: 0; display: flex; align-items: center; gap: 9px; padding: 0 16px; border: 0; border-top: 1px solid var(--border); background: var(--sidebar-bg); color: var(--text-dim); font-weight: var(--weight-medium); }
+.log-collapsed:hover { background: var(--surface-hover); color: var(--text); }
+.log-collapsed:focus-visible { outline-offset: -2px; }
+.log-summary { color: var(--text-muted); font-size: var(--type-label); font-weight: var(--weight-regular); }
+.log-expand-icon { margin-left: auto; }
 .alert-box { width: min(460px, calc(100vw - 40px)); display: grid; grid-template-columns: 34px 1fr auto; align-items: flex-start; gap: 12px; padding: 18px; border: 1px solid rgba(248, 81, 73, .38); border-radius: var(--radius-lg); background: var(--surface-raised); box-shadow: var(--shadow-dialog); }
 .alert-icon { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: var(--red-dim); color: var(--red); font-weight: var(--weight-semibold); }
 .alert-content strong { color: var(--text); font-size: var(--type-section-title); font-weight: var(--weight-semibold); }

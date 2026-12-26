@@ -683,3 +683,34 @@ export namespace scheduler {
 
 }
 
+export namespace service {
+
+	export class Candidate {
+	    id: number;
+	    name: string;
+	    port: number;
+	    pid: number;
+	    listenerPid: number;
+	    path: string;
+	    created: string;
+	    listenerCreated: string;
+
+	    static createFrom(source: any = {}) {
+	        return new Candidate(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.port = source["port"];
+	        this.pid = source["pid"];
+	        this.listenerPid = source["listenerPid"];
+	        this.path = source["path"];
+	        this.created = source["created"];
+	        this.listenerCreated = source["listenerCreated"];
+	    }
+	}
+
+}
+

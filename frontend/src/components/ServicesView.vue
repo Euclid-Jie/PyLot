@@ -5,7 +5,12 @@
         <h2>服务管理</h2>
         <span class="sv-subtitle">{{ services.length }} 个服务</span>
       </div>
-      <button class="ui-btn primary" @click="openAdd"><UiIcon name="add" />新增服务</button>
+      <div class="toolbar-actions">
+        <button class="ui-btn" :disabled="showForm || scanning || adopting" @click="scanServices">
+          <UiIcon name="server" />{{ scanning ? '扫描中…' : '接管已有服务' }}
+        </button>
+        <button class="ui-btn primary" @click="openAdd"><UiIcon name="add" />新增服务</button>
+      </div>
     </div>
 
     <div class="services-shell">
@@ -185,6 +190,35 @@
       </section>
     </div>
   </div>
+  <div v-if="candidates" class="modal-overlay" @click.self="closeAdoption">
+    <div class="conflict-dialog" role="dialog" aria-modal="true" aria-labelledby="adopt-title" @keydown.esc="closeAdoption">
+      <div class="conflict-header">
+        <div>
+          <h3 id="adopt-title">接管已有服务</h3>
+          <span v-if="candidates.length">保留现有进程。接管后可停止、重启，正常退出 PyLot 时也会停止这些服务。原进程的输出日志无法接入。</span>
+          <span v-else-if="!adoptionError">未找到端口、程序路径和启动参数都匹配的未托管服务。</span>
+        </div>
+        <button class="icon-btn-xs" aria-label="关闭" :disabled="adopting" @click="closeAdoption"><UiIcon name="x" :size="14" /></button>
+      </div>
+      <div v-if="candidates.length" class="adopt-list">
+        <label v-for="item in candidates" :key="item.id" class="adopt-item">
+          <input v-model="chosenIDs" type="checkbox" :value="item.id" :disabled="adopting" />
+          <span>
+            <strong>{{ item.name }}</strong>
+            <small>端口 {{ item.port }} · PID {{ item.pid }}<template v-if="item.listenerPid !== item.pid"> · 监听 PID {{ item.listenerPid }}</template></small>
+            <code>{{ item.path }}</code>
+          </span>
+        </label>
+      </div>
+      <div v-if="adoptionError" class="form-error" role="alert">{{ adoptionError }}</div>
+      <div class="form-actions conflict-actions">
+        <button class="btn-ghost" :disabled="adopting" @click="closeAdoption">{{ candidates.length ? '取消' : '关闭' }}</button>
+        <button v-if="candidates.length" class="ui-btn primary" :disabled="adopting || !chosenIDs.length" @click="adoptSelected">
+          {{ adopting ? '接管中…' : '确认接管 ' + chosenIDs.length + ' 个' }}
+        </button>
+      </div>
+    </div>
+  </div>
   <div v-if="portConflict" class="modal-overlay" @click.self="closePortConflict">
     <div class="conflict-dialog" role="dialog" aria-modal="true" aria-labelledby="port-conflict-title">
       <div class="conflict-header">
@@ -215,10 +249,12 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from
 import { BrowserOpenURL, EventsOff, EventsOn } from '../../wailsjs/runtime/runtime.js'
 import {
   AddService,
+  AdoptService,
   ClearServiceLogs,
   DeleteService,
   GetServiceLogs,
   GetServicePortStatus,
+  ListServiceCandidates,
   ListServices,
   OpenDirectoryDialog,
   OpenInVSCode,
@@ -252,6 +288,11 @@ const conflictServiceId = ref(null)
 const resolvingConflict = ref(false)
 const conflictError = ref('')
 const portProbeTimers = new Map()
+const candidates = ref(null)
+const chosenIDs = ref([])
+const scanning = ref(false)
+const adopting = ref(false)
+const adoptionError = ref('')
 
 const selected = computed(() => services.value.find(s => s.id === selectedId.value) || null)
 const currentLogs = computed(() => selectedId.value === null ? [] : (logs[selectedId.value] || []))
@@ -278,6 +319,7 @@ const labels = {
   stopping: '停止中',
   exited: '已退出',
   failed: '异常退出',
+  port_conflict: '端口冲突',
 }
 
 async function load() {
@@ -290,6 +332,48 @@ async function load() {
   }
   if (selectedId.value !== null) await loadLogs(selectedId.value)
   if (selectedId.value !== null) await loadPortStatus(selectedId.value)
+}
+
+async function scanServices() {
+  if (scanning.value || adopting.value) return
+  scanning.value = true
+  adoptionError.value = ''
+  try {
+    candidates.value = await ListServiceCandidates() || []
+    chosenIDs.value = candidates.value.map(item => item.id)
+  } catch (error) {
+    adoptionError.value = normalizeError(error)
+    candidates.value = []
+  } finally {
+    scanning.value = false
+  }
+}
+
+function closeAdoption() {
+  if (!adopting.value) candidates.value = null
+}
+
+async function adoptSelected() {
+  if (adopting.value) return
+  adopting.value = true
+  const errors = []
+  try {
+    for (const item of candidates.value) {
+      if (!chosenIDs.value.includes(item.id)) continue
+      try {
+        await AdoptService(item)
+      } catch (error) {
+        errors.push(item.name + '：' + normalizeError(error))
+      }
+    }
+    await load()
+  } catch (error) {
+    errors.push(normalizeError(error))
+  } finally {
+    adopting.value = false
+    candidates.value = errors.length ? [] : null
+    adoptionError.value = errors.join('；')
+  }
 }
 
 async function loadLogs(id) {
@@ -380,7 +464,7 @@ async function start(s) {
     await StartService(s.id)
   } catch (e) {
     const handled = await handleActionFailure(s.id, e, '启动失败')
-    Object.assign(s, { status: handled ? 'stopped' : 'failed', running: false })
+    Object.assign(s, { status: handled ? 'port_conflict' : 'failed', running: false })
   }
 }
 
@@ -1089,6 +1173,7 @@ onUnmounted(() => {
   background: var(--green);
 }
 
+.status-dot.status-port_conflict,
 .status-dot.status-stopping {
   background: var(--orange);
 }
@@ -1115,6 +1200,7 @@ onUnmounted(() => {
   color: var(--green);
 }
 
+.badge.status-port_conflict,
 .badge.status-stopping {
   background: var(--orange-dim);
   color: var(--orange);
@@ -1275,6 +1361,12 @@ onUnmounted(() => {
 .conflict-actions {
   justify-content: flex-end;
 }
+
+.adopt-list { overflow-y: auto; max-height: 48vh; }
+.adopt-item { display: flex; align-items: center; gap: 12px; padding: 10px; border-top: 1px solid var(--border); cursor: pointer; }
+.adopt-item:hover { background: var(--surface-hover); }
+.adopt-item span { display: grid; gap: 3px; min-width: 0; }
+.adopt-item small, .adopt-item code { color: var(--text-dim); font-size: var(--type-label); overflow-wrap: anywhere; }
 
 @media (max-width: 860px) {
   .services-shell {

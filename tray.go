@@ -56,9 +56,10 @@ func (t *trayController) onReady() {
 				t.raise()
 				wailsruntime.EventsEmit(t.app.ctx, "tray:schedule")
 			case <-quit.ClickedCh:
-				// 通过 Wails 正常退出，触发 OnShutdown 钩子，
-				// 避免绕过 shutdown 再重复执行一次
+				// 移除托盘图标，脚本和服务由 Wails 的 OnShutdown 统一清理。
+				systray.Quit()
 				wailsruntime.Quit(t.app.ctx)
+				return
 			}
 		}
 	}()

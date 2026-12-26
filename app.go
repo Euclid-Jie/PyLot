@@ -28,15 +28,17 @@ import (
 )
 
 type App struct {
-	ctx             context.Context
-	startupDone     chan struct{}
-	startupErr      error
-	workflowMu      sync.Mutex
-	workflowCancels map[int]context.CancelFunc
-	shutdownOnce    sync.Once
-	apiMu           sync.Mutex
-	apiServer       *api.Server
-	apiPort         int
+	ctx                    context.Context
+	startupDone            chan struct{}
+	startupErr             error
+	cancelServiceAutoStart context.CancelFunc
+	serviceAutoStartDone   chan struct{}
+	workflowMu             sync.Mutex
+	workflowCancels        map[int]context.CancelFunc
+	shutdownOnce           sync.Once
+	apiMu                  sync.Mutex
+	apiServer              *api.Server
+	apiPort                int
 }
 
 func NewApp() *App {
@@ -61,7 +63,13 @@ func (a *App) startup(ctx context.Context) {
 	scheduler.Init()
 	a.loadSchedules()
 	scheduler.Start()
-	a.autoStartServices()
+	autoStartCtx, cancel := context.WithCancel(ctx)
+	a.cancelServiceAutoStart = cancel
+	a.serviceAutoStartDone = make(chan struct{})
+	go func() {
+		defer close(a.serviceAutoStartDone)
+		a.autoStartServices(autoStartCtx)
+	}()
 	close(a.startupDone)
 	a.startAPIServerFromConfig()
 }
@@ -79,6 +87,11 @@ func (a *App) shutdown(ctx context.Context) {
 }
 
 func (a *App) doShutdown(ctx context.Context) {
+	if a.waitForStartup() != nil {
+		return
+	}
+	a.cancelServiceAutoStart()
+	<-a.serviceAutoStartDone
 	a.stopAPIServer()
 	scheduler.Stop()
 	a.workflowMu.Lock()
@@ -1026,20 +1039,44 @@ type ServiceLogEntry struct {
 	Timestamp string `json:"timestamp"`
 }
 
-func (a *App) autoStartServices() {
-	rows, err := db.DB.Query(`SELECT id FROM services WHERE auto_start=1`)
+func (a *App) autoStartServices(ctx context.Context) {
+	rows, err := db.DB.QueryContext(ctx, `SELECT id FROM services WHERE auto_start=1 ORDER BY id`)
 	if err != nil {
 		return
 	}
-	defer rows.Close()
 	var ids []int64
 	for rows.Next() {
 		var id int64
-		rows.Scan(&id)
-		ids = append(ids, id)
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
 	}
+	rows.Close()
+
+	runServiceAutoStartQueue(ctx, ids, func(id int64) {
+		if !svc.IsRunning(id) {
+			_ = a.startService(id, true)
+		}
+	})
+}
+
+func runServiceAutoStartQueue(ctx context.Context, ids []int64, start func(int64)) {
+	if len(ids) == 0 {
+		return
+	}
+	timer := time.NewTimer(10 * time.Second)
+	defer timer.Stop()
 	for _, id := range ids {
-		a.StartService(id)
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+			if ctx.Err() != nil {
+				return
+			}
+			start(id)
+			timer.Reset(5 * time.Second)
+		}
 	}
 }
 
@@ -1126,22 +1163,45 @@ func (a *App) DeleteService(id int64) error {
 }
 
 func (a *App) StartService(id int64) error {
-	row := db.DB.QueryRow(`SELECT command,work_dir,port FROM services WHERE id=?`, id)
+	return a.startService(id, false)
+}
+
+func (a *App) startService(id int64, autoStartOnly bool) error {
+	row := db.DB.QueryRow(`SELECT command,work_dir,port FROM services WHERE id=? AND (NOT ? OR auto_start=1)`, id, autoStartOnly)
 	var command, workDir string
 	var port int
 	if err := row.Scan(&command, &workDir, &port); err != nil {
 		return err
 	}
-	if port > 0 {
-		owner, err := svc.FindPortOwner(port)
-		if err != nil {
-			return err
+	return svc.Start(id, command, workDir, port, a.serviceCallbacks())
+}
+
+func (a *App) ListServiceCandidates() []svc.Candidate {
+	var candidates []svc.Candidate
+	for _, item := range a.ListServices() {
+		if item.Running || item.Port == 0 || item.Status == svc.StatusStarting {
+			continue
 		}
-		if owner != nil {
-			return fmt.Errorf("端口 %d 已被 PID %d 占用", port, owner.PID)
+		candidate, ok := svc.FindCandidate(item.ID, item.Name, item.Command, item.WorkDir, item.Port)
+		if ok {
+			candidates = append(candidates, candidate)
 		}
 	}
-	err := svc.Start(id, command, workDir, svc.Callbacks{
+	return candidates
+}
+
+func (a *App) AdoptService(candidate svc.Candidate) error {
+	var name, command, workDir string
+	var port int
+	row := db.DB.QueryRow(`SELECT name,command,work_dir,port FROM services WHERE id=?`, candidate.ID)
+	if err := row.Scan(&name, &command, &workDir, &port); err != nil {
+		return err
+	}
+	return svc.Adopt(candidate, name, command, workDir, port, a.serviceCallbacks())
+}
+
+func (a *App) serviceCallbacks() svc.Callbacks {
+	return svc.Callbacks{
 		OnLog: func(entry svc.LogEntry) {
 			runtime.EventsEmit(a.ctx, "service:log", map[string]any{
 				"id":        entry.ID,
@@ -1150,11 +1210,8 @@ func (a *App) StartService(id int64) error {
 				"timestamp": entry.Timestamp,
 			})
 		},
-		OnStatus: func(snap svc.Snapshot) {
-			a.emitServiceStatus(snap)
-		},
-	})
-	return err
+		OnStatus: a.emitServiceStatus,
+	}
 }
 
 func (a *App) StopService(id int64) error {
@@ -1222,6 +1279,9 @@ func (a *App) GetServicePortStatus(id int64) (ServicePortStatus, error) {
 		}
 	}
 	rootPID := svc.FindProcessTreeRoot(owner.PID, rootPIDs)
+	if rootPID == 0 {
+		return status, nil
+	}
 	for _, item := range services {
 		if item.PID == rootPID {
 			status.ManagedServiceID = item.ID
